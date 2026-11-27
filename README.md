@@ -19,8 +19,14 @@ Windows: `%USERPROFILE%\.hermes\plugins\bonsai`, potem `hermes plugins enable bo
 
 | System | Status |
 |---|---|
-| Linux | pełne — usługa przez `systemctl --user` |
-| macOS | **best-effort** — brak warstwy launchd; panel pokaże stan „unavailable” |
-| Windows | **best-effort** — brak warstwy usług Windows; panel pokaże stan „unavailable” |
+| Linux | pełne — `systemctl --user` |
+| macOS | **best-effort** — `launchctl list` / `kickstart gui/<uid>/<label>`; agent musi istnieć w domenie GUI użytkownika |
+| Windows | **best-effort** — `sc query` / `sc start` / `sc stop`; `MainPID` zostaje puste, stan opiera się na porcie i STATE |
 
-Kryterium wsparcia: moduł importuje się i serwer wtyczki startuje. Reszta jest best-effort.
+Kryterium wsparcia, sprawdzane w CI na macierzy `ubuntu-latest` / `macos-latest` / `windows-latest`:
+
+```sh
+python verify/portability.py
+```
+
+Trzy kroki: moduł się importuje i eksportuje `register()`, router dashboardu powstaje, `status` odpowiada bez wyjątku. Reszta jest best-effort — panel może pokazać `unavailable`, gdy usługa nie istnieje.
