@@ -1,0 +1,8 @@
+{
+  "name": "bonsai",
+  "api": "plugin_api.py",
+  "tab": {
+    "hidden": false
+  },
+  "label": "Bonsai"
+}

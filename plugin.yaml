@@ -1,0 +1,18 @@
+name: bonsai
+kind: standalone
+version: "1.0.0"
+label: Bonsai
+description: >-
+  Bonsai — kontrolka lokalnego llama-server (Ternary Bonsai 2 27B na GPU) w dolnym
+  pasku Hermes Desktop: stan usługi bonsai.service, PID, port, model, czas
+  działania, start/stop/restart. Bez narzędzi agentowych — wtyczka UI plus cienki backend.
+author: coyote
+license: MIT
+manifest_version: 2
+api_version: 1
+tags:
+  - desktop
+  - statusbar
+  - systemd
+  - gguf
+  - local-model
