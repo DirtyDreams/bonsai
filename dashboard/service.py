@@ -15,11 +15,13 @@ potrzebny do żadnego z tych odczytów.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
-import shutil
+
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -28,6 +30,19 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
+
+_HERE = Path(__file__).resolve().parent
+_BACKEND_MODULE = "hermes_dashboard_plugin_bonsai_service_backend"
+if _BACKEND_MODULE in sys.modules:
+    service_backend = sys.modules[_BACKEND_MODULE]
+else:
+    _spec = importlib.util.spec_from_file_location(_BACKEND_MODULE, _HERE / "service_backend.py")
+    if _spec is None or _spec.loader is None:  # pragma: no cover
+        raise ImportError(f"nie można załadować {_HERE / 'service_backend.py'}")
+    service_backend = importlib.util.module_from_spec(_spec)
+    sys.modules[_BACKEND_MODULE] = service_backend
+    _spec.loader.exec_module(service_backend)
+
 
 UNIT_DEFAULT = "bonsai.service"
 PORT_DEFAULT = 8081
@@ -99,19 +114,13 @@ def run_command(args: Iterable[str], timeout: float = 15.0) -> tuple[bool, str, 
 
 
 def systemctl_show(unit: str) -> str | None:
-    if shutil.which("systemctl") is None:
-        return None
-    ok, out, _err = run_command(["systemctl", "--user", "show", unit, "-p", ",".join(SHOW_PROPERTIES)], timeout=5.0)
-    return out if ok and out.strip() else None
+    """Stan unitu z backendu bieżącego systemu, w formacie ``systemctl show``."""
+
+    return service_backend.show(unit, run_command, SHOW_PROPERTIES)
 
 
 def read_journal(unit: str, lines: int = 4) -> str:
-    if shutil.which("journalctl") is None:
-        return ""
-    ok, out, _err = run_command(
-        ["journalctl", "--user", "-u", unit, "-n", str(lines), "--no-pager", "-o", "cat"], timeout=2.0
-    )
-    return out if ok else ""
+    return service_backend.journal(unit, run_command, lines)
 
 
 def probe_port(port: int, host: str = HOST_DEFAULT, timeout: float = 0.5) -> bool:
@@ -283,14 +292,11 @@ def status_payload(
 def collect_status(settings: Settings | None = None) -> dict[str, Any]:
     settings = settings or load_settings()
 
-    if shutil.which("systemctl") is None:
-        return status_payload(settings, info=None, port_listening=False, unavailable_reason="brak systemctl w PATH")
-
     show = systemctl_show(settings.unit)
     if show is None:
         return status_payload(
             settings, info=None, port_listening=False,
-            unavailable_reason=f"nie ma unitu {settings.unit} w systemd użytkownika",
+            unavailable_reason=f"nie ma usługi {service_backend.label(settings.unit)} ({service_backend.family()})",
         )
 
     info = parse_show(show)
@@ -328,12 +334,12 @@ def _wait_for(settings: Settings, predicate, wait_seconds: float, sleep, clock) 
 
 
 def _start_locked(settings: Settings, wait_seconds: float, sleep, clock) -> dict[str, Any]:
-    ok, _out, err = run_command(["systemctl", "--user", "start", settings.unit])
+    ok, err = service_backend.action(settings.unit, "start", run_command)
     if not ok:
         status = collect_status(settings)
         status["state"] = "error" if status.get("state") != "unavailable" else status["state"]
         status["actions"] = actions_for(status["state"])
-        status["last_error"] = _last_meaningful_line(err) or status.get("last_error") or "systemctl start nie powiódł się"
+        status["last_error"] = _last_meaningful_line(err) or status.get("last_error") or "start nie powiódł się"
         return {"ok": False, "status": status}
 
     # Model 27B ładuje się kilkadziesiąt sekund; 120 s to zapas na NVMe + VRAM.
@@ -347,12 +353,12 @@ def _start_locked(settings: Settings, wait_seconds: float, sleep, clock) -> dict
 
 
 def _stop_locked(settings: Settings, wait_seconds: float, sleep, clock) -> dict[str, Any]:
-    ok, _out, err = run_command(["systemctl", "--user", "stop", settings.unit])
+    ok, err = service_backend.action(settings.unit, "stop", run_command)
     if not ok:
         status = collect_status(settings)
         status["state"] = "error" if status.get("state") != "unavailable" else status["state"]
         status["actions"] = actions_for(status["state"])
-        status["last_error"] = _last_meaningful_line(err) or status.get("last_error") or "systemctl stop nie powiódł się"
+        status["last_error"] = _last_meaningful_line(err) or status.get("last_error") or "stop nie powiódł się"
         return {"ok": False, "status": status}
 
     def stopped(st: dict[str, Any]) -> bool:
